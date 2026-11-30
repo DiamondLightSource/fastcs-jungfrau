@@ -14,7 +14,6 @@ Typical examples include:
 - hardwareversion
 - kernelversion
 - clientversion
-- rx_version
 
 This reduces unnecessary detector traffic compared to periodically
 polling static configuration information.
@@ -43,8 +42,7 @@ class JungfrauStaticIO(AttributeIO[DType_T, JungfrauStaticIORef]):
 
     async def update(self, attr: AttrR[DType_T, JungfrauStaticIORef]):
         # These are read once at startup, where an exception would stop FastCS.
-        # A failure (e.g. rx_version with no receiver running) is logged and the
-        # attribute is left at its default value
+        # A failure is logged and the attribute is left at its default value
         try:
             value = getattr(self.detector, attr.io_ref.register)
         except RuntimeError as error:

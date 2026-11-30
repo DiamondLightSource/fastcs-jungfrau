@@ -149,9 +149,9 @@ class JungfrauController(Controller):
     client_version = AttrR(
         String(), io_ref=JungfrauStaticIORef("clientversion"), group=SOFTWARE_DETAILS
     )
-    receiver_version = AttrR(
-        String(), io_ref=JungfrauStaticIORef("rx_version"), group=SOFTWARE_DETAILS
-    )
+    # Not a static IO attribute: reading rx_version without a receiver makes
+    # slsdet log an error. It is read in _on_receiver_connected instead
+    receiver_version = AttrR(String(), group=SOFTWARE_DETAILS)
     frames_left = AttrR(
         String(), io_ref=JungfrauAttributeIORef("framesl"), group=STATUS
     )
@@ -306,7 +306,10 @@ class JungfrauController(Controller):
                 f"{module_geometry.x} wide by {module_geometry.y} high"
             )
             await self.module_size.update(f"{module_size[0]} by {module_size[1]}")
-            await self.receiver_connected.update(self._receiver_connected)
+            if self._receiver_connected:
+                await self._on_receiver_connected()
+            else:
+                await self.receiver_connected.update(False)
 
             self._connected = True
 
