@@ -1,3 +1,4 @@
+import asyncio
 import enum
 import os
 import tempfile
@@ -100,6 +101,10 @@ GAIN_MODE_MAPPING: bidict[enum.StrEnum, enum.IntEnum] = bidict(
     }
 )
 
+
+# Seconds between attempts to load the detector
+# config while the detector is unreachable
+DETECTOR_RETRY_PERIOD = 30.0
 
 # Seconds between attempts to connect to
 # the receiver while it is unavailable
@@ -267,7 +272,7 @@ class JungfrauController(Controller):
         )
 
     async def initialise(self):
-        self._load_config()
+        await self._load_config()
 
         # Get the list of temperatures
         temperature_list = self.detector.getTemperatureList()
@@ -322,13 +327,16 @@ class JungfrauController(Controller):
             self._connected = False
             raise
 
-    def _load_config(self) -> None:
-        """Load the config file, tolerating an unavailable receiver.
+    async def _load_config(self) -> None:
+        """Load the config file, waiting for the detector and tolerating an
+        unavailable receiver.
 
         Detector commands are loaded with ``Jungfrau.config`` (which frees shared
-        memory first) and must succeed. Receiver commands are then loaded
-        separately so that, if the receiver is not running, the detector is still
-        fully configured and the receiver can be connected later.
+        memory first). The rest of initialisation needs the detector (e.g. the
+        module geometry determines which temperature attributes are created), so
+        this retries until the detector is reachable. Receiver commands are then
+        loaded separately so that, if the receiver is not running, the detector is
+        still fully configured and the receiver can be connected later.
         """
         detector_lines, self._receiver_lines = split_config(self._config_file_path)
 
@@ -337,7 +345,20 @@ class JungfrauController(Controller):
         ) as detector_config:
             detector_config.write("\n".join(detector_lines) + "\n")
         try:
-            self.detector.config = detector_config.name
+            while True:
+                try:
+                    self.detector.config = detector_config.name
+                except RuntimeError as error:
+                    logger.warning(
+                        "Failed to configure detector. Check the detector is "
+                        "switched on. Retrying in "
+                        f"{DETECTOR_RETRY_PERIOD:g} seconds",
+                        error=str(error),
+                    )
+                    await asyncio.sleep(DETECTOR_RETRY_PERIOD)
+                else:
+                    logger.info("Detector configured")
+                    break
         finally:
             os.unlink(detector_config.name)
 
