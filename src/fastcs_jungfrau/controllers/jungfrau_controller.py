@@ -101,6 +101,11 @@ GAIN_MODE_MAPPING: bidict[enum.StrEnum, enum.IntEnum] = bidict(
 )
 
 
+# Seconds between attempts to connect to
+# the receiver while it is unavailable
+RECEIVER_RETRY_PERIOD = 30.0
+
+
 class OnOffEnum(enum.IntEnum):
     Off = 0
     On = 1
@@ -382,7 +387,7 @@ class JungfrauController(Controller):
             raise RuntimeError("Failed to connect to receiver")
         await self._on_receiver_connected()
 
-    @scan(10.0)
+    @scan(RECEIVER_RETRY_PERIOD)
     async def retry_receiver_connection(self) -> None:
         # Must not raise: an exception in a scan pauses every scan on the controller
         if self._receiver_connected or not self._receiver_lines:
