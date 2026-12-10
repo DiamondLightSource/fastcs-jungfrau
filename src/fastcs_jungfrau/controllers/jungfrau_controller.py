@@ -1,12 +1,23 @@
+import asyncio
 import enum
+import os
+import tempfile
+from dataclasses import dataclass
 
 from bidict import bidict
 from fastcs.attributes import AttrR, AttrRW
-from fastcs.controllers.controller import Controller
+from fastcs.controllers import Controller
 from fastcs.datatypes import Bool, Enum, Float, Int, String
+from fastcs.logging import logger
 from fastcs.methods import command, scan
 from slsdet import Jungfrau, defs
 
+from fastcs_jungfrau.common import (
+    DETECTOR_RETRY_PERIOD,
+    RECEIVER_RETRY_PERIOD,
+    OnOffEnum,
+)
+from fastcs_jungfrau.config_splitter import split_config
 from fastcs_jungfrau.io.enum_attribute_io import EnumAttributeIO, EnumAttributeIORef
 from fastcs_jungfrau.io.jungfrau_attribute_io import (
     JungfrauAttributeIO,
@@ -19,6 +30,14 @@ from fastcs_jungfrau.io.pedestal_mode_attribute_io import (
 from fastcs_jungfrau.io.pedestal_param_attribute_io import (
     PedestalParamAttributeIO,
     PedestalParamAttributeIORef,
+)
+from fastcs_jungfrau.io.raw_mode_attribute_io import (
+    RawModeAttributeIO,
+    RawModeAttributeIORef,
+)
+from fastcs_jungfrau.io.static_attribute_io import (
+    JungfrauStaticIO,
+    JungfrauStaticIORef,
 )
 from fastcs_jungfrau.io.temp_event_read_attribute_io import (
     TempEventReadAttributeIO,
@@ -92,9 +111,9 @@ GAIN_MODE_MAPPING: bidict[enum.StrEnum, enum.IntEnum] = bidict(
 )
 
 
-class OnOffEnum(enum.IntEnum):
-    Off = 0
-    On = 1
+@dataclass
+class JungfrauControllerSettings:
+    config_file_path: str
 
 
 class JungfrauController(Controller):
@@ -109,6 +128,7 @@ class JungfrauController(Controller):
     HARDWARE_DETAILS = "HardwareDetails"
     SOFTWARE_DETAILS = "SoftwareDetails"
     PEDESTAL_MODE = "PedestalMode"
+    JSON_HEADER = "JsonHeader"
     ACQUISITION = "Acquisition"
     TEMPERATURE = "Temperature"
     STATUS = "Status"
@@ -116,29 +136,28 @@ class JungfrauController(Controller):
 
     firmware_version = AttrR(
         String(),
-        io_ref=JungfrauAttributeIORef("firmwareversion"),
+        io_ref=JungfrauStaticIORef("firmwareversion"),
         group=SOFTWARE_DETAILS,
     )
     detector_server_version = AttrR(
         String(),
-        io_ref=JungfrauAttributeIORef("detectorserverversion"),
+        io_ref=JungfrauStaticIORef("detectorserverversion"),
         group=SOFTWARE_DETAILS,
     )
-    # Read Only Attributes
     hardware_version = AttrR(
         String(),
-        io_ref=JungfrauAttributeIORef("hardwareversion"),
+        io_ref=JungfrauStaticIORef("hardwareversion"),
         group=HARDWARE_DETAILS,
     )
     kernel_version = AttrR(
-        String(), io_ref=JungfrauAttributeIORef("kernelversion"), group=SOFTWARE_DETAILS
+        String(), io_ref=JungfrauStaticIORef("kernelversion"), group=SOFTWARE_DETAILS
     )
     client_version = AttrR(
-        String(), io_ref=JungfrauAttributeIORef("clientversion"), group=SOFTWARE_DETAILS
+        String(), io_ref=JungfrauStaticIORef("clientversion"), group=SOFTWARE_DETAILS
     )
-    receiver_version = AttrR(
-        String(), io_ref=JungfrauAttributeIORef("rx_version"), group=SOFTWARE_DETAILS
-    )
+    # Not a static IO attribute: reading rx_version without a receiver makes
+    # slsdet log an error. It is read in _on_receiver_connected instead
+    receiver_version = AttrR(String(), group=SOFTWARE_DETAILS)
     frames_left = AttrR(
         String(), io_ref=JungfrauAttributeIORef("framesl"), group=STATUS
     )
@@ -150,6 +169,7 @@ class JungfrauController(Controller):
         io_ref=EnumAttributeIORef(DETECTOR_STATUS_MAPPING, DetectorStatus, "status"),
         group=STATUS,
     )
+    receiver_connected = AttrR(Bool(), group=STATUS)
     temperature_over_heat_event = AttrR(
         Bool(), io_ref=TempEventReadAttributeIORef(), group=TEMPERATURE
     )
@@ -201,6 +221,11 @@ class JungfrauController(Controller):
         io_ref=PedestalModeAttributeIORef(),
         group=PEDESTAL_MODE,
     )
+    raw_mode = AttrRW(
+        Enum(OnOffEnum),
+        io_ref=RawModeAttributeIORef(),
+        group=JSON_HEADER,
+    )
     trigger_mode = AttrRW(
         Enum(TriggerMode),
         io_ref=EnumAttributeIORef(TRIGGER_MODE_ENUM_MAPPING, TriggerMode, "timing"),
@@ -212,11 +237,14 @@ class JungfrauController(Controller):
         group=ACQUISITION,
     )
 
-    def __init__(self, config_file_path) -> None:
-        # Create a Jungfrau detector object
-        # and initialise it with a config file
+    def __init__(self, settings: JungfrauControllerSettings) -> None:
+        # Create a Jungfrau detector object. The config file is loaded in
+        # initialise() so that a missing receiver does not prevent the
+        # controller from being constructed
         self.detector = Jungfrau()
-        self.detector.config = config_file_path
+        self._config_file_path = settings.config_file_path
+        self._receiver_lines: list[str] = []
+        self._receiver_connected = False
 
         # Define pedestal mode and param attribute IOs separately so the
         # pedestal mode, frames, and loops can be set after init where
@@ -225,7 +253,10 @@ class JungfrauController(Controller):
         # re-setting them after init the attributes will be accessible
         # from inside the PedestalMode and PedestalParam AttributeIO classes
         self.pedestal_mode_attribute_io = PedestalModeAttributeIO(
-            self.detector, self.pedestal_mode_frames, self.pedestal_mode_loops
+            self.detector,
+            self.pedestal_mode_frames,
+            self.pedestal_mode_loops,
+            lambda: self._receiver_connected,
         )
 
         self.pedestal_param_attribute_io = PedestalParamAttributeIO(
@@ -234,9 +265,11 @@ class JungfrauController(Controller):
 
         super().__init__(
             ios=[
+                JungfrauStaticIO(self.detector),
                 JungfrauAttributeIO(self.detector),
                 self.pedestal_mode_attribute_io,
                 self.pedestal_param_attribute_io,
+                RawModeAttributeIO(self.detector, lambda: self._receiver_connected),
                 TempEventReadAttributeIO(self.detector),
                 EnumAttributeIO(self.detector),
                 TemperatureAttributeIO(self.detector),
@@ -244,6 +277,8 @@ class JungfrauController(Controller):
         )
 
     async def initialise(self):
+        await self._load_config()
+
         # Get the list of temperatures
         temperature_list = self.detector.getTemperatureList()
 
@@ -277,14 +312,132 @@ class JungfrauController(Controller):
 
     # Once initialisation is complete, fetch the module and detector geometry
     async def connect(self):
-        detector_size = self.detector.detsize
-        module_size = self.detector.module_size
-        module_geometry = self.detector.module_geometry
-        await self.detector_size.update(f"{detector_size.x} by {detector_size.y}")
-        await self.module_geometry.update(
-            f"{module_geometry.x} wide by {module_geometry.y} high"
-        )
-        await self.module_size.update(f"{module_size[0]} by {module_size[1]}")
+        try:
+            detector_size = self.detector.detsize
+            module_size = self.detector.module_size
+            module_geometry = self.detector.module_geometry
+            await self.detector_size.update(f"{detector_size.x} by {detector_size.y}")
+            await self.module_geometry.update(
+                f"{module_geometry.x} wide by {module_geometry.y} high"
+            )
+            await self.module_size.update(f"{module_size[0]} by {module_size[1]}")
+            if self._receiver_connected:
+                await self._on_receiver_connected()
+            else:
+                await self.receiver_connected.update(False)
+
+            self._connected = True
+
+        except Exception:
+            self._connected = False
+            raise
+
+    async def _load_config(self) -> None:
+        """Load the config file, waiting for the detector and tolerating an
+        unavailable receiver.
+
+        Detector commands are loaded with ``Jungfrau.config`` (which frees shared
+        memory first). The rest of initialisation needs the detector (e.g. the
+        module geometry determines which temperature attributes are created), so
+        this retries until the detector is reachable. Receiver commands are then
+        loaded separately so that, if the receiver is not running, the detector is
+        still fully configured and the receiver can be connected later.
+        """
+        detector_lines, self._receiver_lines = split_config(self._config_file_path)
+
+        with tempfile.NamedTemporaryFile(
+            mode="w", suffix=".config", delete=False
+        ) as detector_config:
+            detector_config.write("\n".join(detector_lines) + "\n")
+        try:
+            while True:
+                try:
+                    self.detector.config = detector_config.name
+                except RuntimeError as error:
+                    logger.warning(
+                        "Failed to configure detector. Check the detector is "
+                        "switched on. Retrying in "
+                        f"{DETECTOR_RETRY_PERIOD:g} seconds",
+                        error=str(error),
+                    )
+                    await asyncio.sleep(DETECTOR_RETRY_PERIOD)
+                else:
+                    logger.info("Detector configured")
+                    break
+        finally:
+            os.unlink(detector_config.name)
+
+        if not self._receiver_lines:
+            logger.warning(
+                "No receiver commands found in config file",
+                config_file=self._config_file_path,
+            )
+            return
+
+        self._apply_receiver_config()
+
+    def _apply_receiver_config(self) -> bool:
+        """Apply the receiver commands from the config file.
+
+        Never raises; returns whether the receiver is now connected.
+        """
+        try:
+            self.detector.parameters = self._receiver_lines
+        except RuntimeError as error:
+            logger.warning(
+                "Receiver unavailable, continuing without it", error=str(error)
+            )
+            self._receiver_connected = False
+        else:
+            logger.info("Receiver connected")
+            self._receiver_connected = True
+        return self._receiver_connected
+
+    async def _set_receiver_connected(self, connected: bool) -> None:
+        self._receiver_connected = connected
+        await self.receiver_connected.update(connected)
+
+    async def _on_receiver_connected(self) -> None:
+        await self.receiver_connected.update(True)
+        try:
+            await self.receiver_version.update(self.detector.rx_version)
+        except RuntimeError as error:
+            logger.warning("Failed to read receiver version", error=str(error))
+
+    @command(group=STATUS)
+    async def connect_receiver(self) -> None:
+        """Retry applying the receiver commands from the config file.
+
+        Failures are logged rather than raised, as this is expected to be retried
+        by hand while slsReceiver is not yet running.
+        """
+        if not self._receiver_lines:
+            logger.warning(
+                "Cannot connect receiver: no receiver commands found in config file",
+                config_file=self._config_file_path,
+            )
+            return
+        if self._apply_receiver_config():
+            await self._on_receiver_connected()
+        else:
+            await self._set_receiver_connected(False)
+
+    @scan(RECEIVER_RETRY_PERIOD)
+    async def retry_receiver_connection(self) -> None:
+        # Must not raise: an exception in a scan pauses every scan on the controller
+        if not self._receiver_lines:
+            return
+        if self._receiver_connected:
+            # Check the receiver is still there, so that a receiver which has
+            # stopped is shown as disconnected and is then retried below
+            try:
+                self.detector.getReceiverStatus()
+            except RuntimeError as error:
+                logger.warning("Receiver disconnected", error=str(error))
+                await self._set_receiver_connected(False)
+            return
+        if self._apply_receiver_config():
+            await self._on_receiver_connected()
 
     @command(group=TEMPERATURE)
     async def over_heat_reset(self) -> None:
@@ -296,9 +449,18 @@ class JungfrauController(Controller):
 
     @command(group=ACQUISITION)
     async def acquisition_start(self) -> None:
+        if not self._receiver_connected:
+            raise RuntimeError(
+                "Cannot start acquisition: receiver not connected. "
+                "Start slsReceiver and run connect_receiver"
+            )
         # Start receiver listener for detector data packets
         # and create a data file (if file write enabled)
-        self.detector.rx_start()
+        try:
+            self.detector.rx_start()
+        except RuntimeError:
+            await self._set_receiver_connected(False)
+            raise
         # Start detector acquisition. Automatically returns
         # to idle at the end of acquisition.
         self.detector.start()
@@ -309,7 +471,12 @@ class JungfrauController(Controller):
         self.detector.stop()
         # Stop receiver listener for detector data packets
         # and close current data file (if file write enabled)
-        self.detector.rx_stop()
+        if self._receiver_connected:
+            try:
+                self.detector.rx_stop()
+            except RuntimeError as error:
+                logger.warning("Failed to stop receiver", error=str(error))
+                await self._set_receiver_connected(False)
         # If acquisition was aborted during the acquire
         # command, clear the acquiring flag in shared
         # memory ready for starting the next acquisition
