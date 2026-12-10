@@ -919,7 +919,7 @@ wheels = [
 
 [[package]]
 name = "fastcs"
-version = "0.14.5"
+version = "0.14.6"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "aioserial" },
@@ -934,9 +934,9 @@ dependencies = [
     { name = "ruamel-yaml" },
     { name = "stdio-socket" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/d2/c2/dbda80166badfa47b36cd19dbb8b83d533237a15d48cf6e38db25ad14745/fastcs-0.14.5.tar.gz", hash = "sha256:91bf761c5cb0febb0e31d55c76d9e9b5c48b487eeff5b89b3c720eb2bd12e433", size = 424645, upload-time = "2026-11-24T12:13:13.35Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/28/e1/628c8ba294f41ca8e901538c19a06b370719f5ee0a15a17191915f80aa22/fastcs-0.14.6.tar.gz", hash = "sha256:a55568aab28115d70ecc16bbed93beefbd7370cbebbe5ac8c2c66ec2bd0290d1", size = 424699, upload-time = "2026-12-08T15:23:26.774Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/f7/63/ffd14848a6ffc8c19b59a666e9032ef9655717332431661bfcb094af5fb9/fastcs-0.14.5-py3-none-any.whl", hash = "sha256:8835d3cf2cf211519b765f8c7526c8d81f8d811c0c53bf505c55a3415e7f6384", size = 98116, upload-time = "2026-11-24T12:13:12.208Z" },
+    { url = "https://files.pythonhosted.org/packages/1f/5c/a31e1ff224a09e0c0dd3c01e3155c7949689e89e9f82e3fbb0a824b1ff62/fastcs-0.14.6-py3-none-any.whl", hash = "sha256:ebe3c10d76bc8811b5ed69c43ef494a4cf0a5ad3762e6854e5e05af001da0e56", size = 98123, upload-time = "2026-12-08T15:23:25.769Z" },
 ]
 
 [package.optional-dependencies]
@@ -974,8 +974,8 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "bidict", specifier = "==0.23.1" },
-    { name = "fastcs", extras = ["epicsca"], specifier = "==0.14.5" },
-    { name = "fastcs-odin", specifier = "==0.10.2b1" },
+    { name = "fastcs", extras = ["epicsca"], specifier = "==0.14.6" },
+    { name = "fastcs-odin", specifier = "==0.10.3b1" },
     { name = "slsdet", specifier = "==9.2.0" },
 ]
 
@@ -993,16 +993,16 @@ dev = [
 
 [[package]]
 name = "fastcs-odin"
-version = "0.10.2b1"
+version = "0.10.3b1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "aiohttp" },
     { name = "fastcs", extra = ["epicsca", "epicspva"] },
     { name = "h5py" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/e4/fb/cd4b0eab1fe09790f21e3e89f3a3c190365ada5e2ba02d4a86791a13e10d/fastcs_odin-0.10.2b1.tar.gz", hash = "sha256:a89b6fc24291f9dcb08826745b6ef21f3d697178a5960cba7712490869eb3c4a", size = 333595, upload-time = "2026-12-07T10:51:37.838Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/36/09/f0237847588b12b4fc3531264878e644a65dbf19c5e70ea0791a8eedd758/fastcs_odin-0.10.3b1.tar.gz", hash = "sha256:fbd84450d7f514c2cf31f4a77b42edcacd0af85401f24e7f42afd13d5ef695cb", size = 333609, upload-time = "2026-12-09T14:44:35.756Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/3a/aa/b6bc02c33dbc3d5496bcea00188b9050161653641470f77d26aa593014a5/fastcs_odin-0.10.2b1-py3-none-any.whl", hash = "sha256:f8227b5c3c990c09d886beb7194ef40a8052419107556fea5513fb1938dfb8a4", size = 32328, upload-time = "2026-12-07T10:51:36.839Z" },
+    { url = "https://files.pythonhosted.org/packages/0e/63/1be6ffb96053fb0b4caf74b652aebd1b07229de7d90249d157bcfd189d97/fastcs_odin-0.10.3b1-py3-none-any.whl", hash = "sha256:e78c28a5e67d0c7a579f1622aaa0da200e8ea02773a284861ac32f76072b5467", size = 32328, upload-time = "2026-12-09T14:44:34.315Z" },
 ]
 
 [[package]]

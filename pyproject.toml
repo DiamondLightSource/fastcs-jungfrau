@@ -13,10 +13,10 @@ classifiers = [
 ]
 description = "Jungfrau control system integration with FastCS"
 dependencies = [
-    "fastcs[epicsca]==0.14.5",
+    "fastcs[epicsca]==0.14.6",
     "slsDet==9.2.0",
     "bidict==0.23.1",
-    "fastcs-odin==0.10.2-beta1",
+    "fastcs-odin==0.10.3beta1",
 ]
 dynamic = ["version"]
 license.file = "LICENSE"
