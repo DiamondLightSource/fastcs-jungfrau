@@ -31,6 +31,10 @@ from fastcs_jungfrau.io.pedestal_param_attribute_io import (
     PedestalParamAttributeIO,
     PedestalParamAttributeIORef,
 )
+from fastcs_jungfrau.io.raw_mode_attribute_io import (
+    RawModeAttributeIO,
+    RawModeAttributeIORef,
+)
 from fastcs_jungfrau.io.static_attribute_io import (
     JungfrauStaticIO,
     JungfrauStaticIORef,
@@ -124,6 +128,7 @@ class JungfrauController(Controller):
     HARDWARE_DETAILS = "HardwareDetails"
     SOFTWARE_DETAILS = "SoftwareDetails"
     PEDESTAL_MODE = "PedestalMode"
+    JSON_HEADER = "JsonHeader"
     ACQUISITION = "Acquisition"
     TEMPERATURE = "Temperature"
     STATUS = "Status"
@@ -216,6 +221,11 @@ class JungfrauController(Controller):
         io_ref=PedestalModeAttributeIORef(),
         group=PEDESTAL_MODE,
     )
+    raw_mode = AttrRW(
+        Enum(OnOffEnum),
+        io_ref=RawModeAttributeIORef(),
+        group=JSON_HEADER,
+    )
     trigger_mode = AttrRW(
         Enum(TriggerMode),
         io_ref=EnumAttributeIORef(TRIGGER_MODE_ENUM_MAPPING, TriggerMode, "timing"),
@@ -256,6 +266,7 @@ class JungfrauController(Controller):
                 JungfrauAttributeIO(self.detector),
                 self.pedestal_mode_attribute_io,
                 self.pedestal_param_attribute_io,
+                RawModeAttributeIO(self.detector),
                 TempEventReadAttributeIO(self.detector),
                 EnumAttributeIO(self.detector),
                 TemperatureAttributeIO(self.detector),
