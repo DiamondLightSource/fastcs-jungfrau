@@ -1,4 +1,3 @@
-import enum
 from dataclasses import dataclass
 from typing import Any
 
@@ -7,10 +6,7 @@ from fastcs.datatypes import DType_T
 from fastcs.logging import logger
 from slsdet import Jungfrau, pedestalParameters
 
-
-class OnOffEnum(enum.IntEnum):
-    Off = 0
-    On = 1
+from fastcs_jungfrau.common import OnOffEnum
 
 
 @dataclass
