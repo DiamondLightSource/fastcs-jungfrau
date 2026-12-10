@@ -416,7 +416,16 @@ class JungfrauController(Controller):
     @scan(RECEIVER_RETRY_PERIOD)
     async def retry_receiver_connection(self) -> None:
         # Must not raise: an exception in a scan pauses every scan on the controller
-        if self._receiver_connected or not self._receiver_lines:
+        if not self._receiver_lines:
+            return
+        if self._receiver_connected:
+            # Check the receiver is still there, so that a receiver which has
+            # stopped is shown as disconnected and is then retried below
+            try:
+                self.detector.getReceiverStatus()
+            except RuntimeError as error:
+                logger.warning("Receiver disconnected", error=str(error))
+                await self._set_receiver_connected(False)
             return
         if self._apply_receiver_config():
             await self._on_receiver_connected()
