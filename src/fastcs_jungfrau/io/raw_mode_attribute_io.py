@@ -11,14 +11,14 @@ from fastcs.datatypes import DType_T
 from slsdet import Jungfrau
 
 from fastcs_jungfrau.common import (
-    RECEIVER_RETRY_PERIOD,
+    RECEIVER_PARAM_UPDATE_PERIOD,
     OnOffEnum,
 )
 
 
 @dataclass
 class RawModeAttributeIORef(AttributeIORef):
-    update_period: float | None = RECEIVER_RETRY_PERIOD
+    update_period: float | None = RECEIVER_PARAM_UPDATE_PERIOD
 
 
 class RawModeAttributeIO(AttributeIO[DType_T, RawModeAttributeIORef]):
