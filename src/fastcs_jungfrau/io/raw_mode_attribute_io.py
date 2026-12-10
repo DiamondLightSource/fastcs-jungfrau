@@ -2,6 +2,7 @@
 AttributeIO that adds or removes the "raw" field in the receiver JSON header.
 """
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
@@ -21,11 +22,18 @@ class RawModeAttributeIORef(AttributeIORef):
 
 
 class RawModeAttributeIO(AttributeIO[DType_T, RawModeAttributeIORef]):
-    def __init__(self, detector: Jungfrau):
+    def __init__(self, detector: Jungfrau, receiver_connected: Callable[[], bool]):
         self.detector = detector
+        # Any receiver access before rx_hostname is set makes slsdet log an
+        # error, so the receiver is only accessed once the controller has
+        # connected to it
+        self._receiver_connected = receiver_connected
         super().__init__()
 
     async def update(self, attr: AttrR):
+        if not self._receiver_connected():
+            # Attribute remains at last known value
+            return
         # Read the whole header rather than rx_jsonpara["raw"], which makes the
         # receiver return an error when the key is absent
         try:
@@ -43,6 +51,8 @@ class RawModeAttributeIO(AttributeIO[DType_T, RawModeAttributeIORef]):
         await attr.update(OnOffEnum.On if raw_mode else OnOffEnum.Off)
 
     async def send(self, attr: AttrW, value: Any):
+        if not self._receiver_connected():
+            raise RuntimeError("Cannot set raw mode: Receiver is not connected")
         # An empty string removes the field from the JSON header
         try:
             self.detector.rx_jsonpara["raw"] = "true" if value else ""

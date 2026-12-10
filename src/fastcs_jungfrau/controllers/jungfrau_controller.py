@@ -253,7 +253,10 @@ class JungfrauController(Controller):
         # re-setting them after init the attributes will be accessible
         # from inside the PedestalMode and PedestalParam AttributeIO classes
         self.pedestal_mode_attribute_io = PedestalModeAttributeIO(
-            self.detector, self.pedestal_mode_frames, self.pedestal_mode_loops
+            self.detector,
+            self.pedestal_mode_frames,
+            self.pedestal_mode_loops,
+            lambda: self._receiver_connected,
         )
 
         self.pedestal_param_attribute_io = PedestalParamAttributeIO(
@@ -266,7 +269,7 @@ class JungfrauController(Controller):
                 JungfrauAttributeIO(self.detector),
                 self.pedestal_mode_attribute_io,
                 self.pedestal_param_attribute_io,
-                RawModeAttributeIO(self.detector),
+                RawModeAttributeIO(self.detector, lambda: self._receiver_connected),
                 TempEventReadAttributeIO(self.detector),
                 EnumAttributeIO(self.detector),
                 TemperatureAttributeIO(self.detector),

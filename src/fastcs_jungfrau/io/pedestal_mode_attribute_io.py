@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
@@ -16,11 +17,19 @@ class PedestalModeAttributeIORef(AttributeIORef):
 
 class PedestalModeAttributeIO(AttributeIO[DType_T, PedestalModeAttributeIORef]):
     def __init__(
-        self, detector: Jungfrau, pedestal_frames: AttrRW, pedestal_loops: AttrRW
+        self,
+        detector: Jungfrau,
+        pedestal_frames: AttrRW,
+        pedestal_loops: AttrRW,
+        receiver_connected: Callable[[], bool],
     ):
         self.detector = detector
         self.pedestal_frames = pedestal_frames
         self.pedestal_loops = pedestal_loops
+        # Any receiver access before rx_hostname is set makes slsdet log an
+        # error, so the receiver is only accessed once the controller has
+        # connected to it
+        self._receiver_connected = receiver_connected
         super().__init__()
 
     async def update(self, attr: AttrR):
@@ -30,6 +39,9 @@ class PedestalModeAttributeIO(AttributeIO[DType_T, PedestalModeAttributeIORef]):
             await attr.update(OnOffEnum.Off)
 
     async def send(self, attr: AttrW, value: Any):
+        if not self._receiver_connected():
+            raise RuntimeError("Cannot set pedestal mode: Receiver is not connected")
+
         pedestal_params = pedestalParameters()
 
         pedestal_params.frames = self.pedestal_frames.get()
