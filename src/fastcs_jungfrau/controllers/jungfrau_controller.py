@@ -406,12 +406,21 @@ class JungfrauController(Controller):
 
     @command(group=STATUS)
     async def connect_receiver(self) -> None:
-        """Retry applying the receiver commands from the config file"""
+        """Retry applying the receiver commands from the config file.
+
+        Failures are logged rather than raised, as this is expected to be retried
+        by hand while slsReceiver is not yet running.
+        """
         if not self._receiver_lines:
-            raise RuntimeError("No receiver commands found in config file")
-        if not self._apply_receiver_config():
-            raise RuntimeError("Failed to connect to receiver")
-        await self._on_receiver_connected()
+            logger.warning(
+                "Cannot connect receiver: no receiver commands found in config file",
+                config_file=self._config_file_path,
+            )
+            return
+        if self._apply_receiver_config():
+            await self._on_receiver_connected()
+        else:
+            await self._set_receiver_connected(False)
 
     @scan(RECEIVER_RETRY_PERIOD)
     async def retry_receiver_connection(self) -> None:
